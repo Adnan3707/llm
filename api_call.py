@@ -61,6 +61,55 @@ def advanced_generation_with_prompts():
 
     return response.choices[0].message.content
 
+def custom_generation_with_prompts(system,user):
+    response = client.chat.completions.create(
+        model=MODEL,
+        messages=[
+            {
+                "role": "system",
+                "content": f"{system}"
+            },
+            {
+                "role": "user",
+                "content": f"{user}"
+            }
+        ],
+        temperature=0.4,
+        max_tokens=700,
+    )
+    return response.choices[0].message.content
+
+
+# Streams ==========================
+def custom_generation_with_prompts_stream(system, user):
+    stream = client.chat.completions.create(
+        model=MODEL,
+        messages=[
+            {
+                "role": "system",
+                "content": system,
+            },
+            {
+                "role": "user",
+                "content": user,
+            },
+        ],
+        temperature=0.4,
+        max_tokens=700,
+        stream=True,
+    )
+
+    full_response = ""
+
+    for chunk in stream:
+        if chunk.choices and chunk.choices[0].delta.content:
+            content = chunk.choices[0].delta.content
+            print(content, end="", flush=True)  # Prints tokens as they arrive
+            full_response += content
+
+    print()  # New line after streaming finishes
+    return full_response
+
 
 # ======================================================
 # JSON Output
