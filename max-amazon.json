@@ -1,0 +1,35 @@
+{
+    "main_category": "Appliances",
+    "title": "TurboChef BULLET Rapid Cook Electric Microwave Convection Oven",
+    "average_rating": 1.0,
+    "rating_number": 1,
+    "features": [],
+    "description": [],
+    "price": "21095.62",
+    "images": {
+        "hi_res": [
+            "https://m.media-amazon.com/images/I/61oZOVndavL._AC_SL1000_.jpg"
+        ],
+        "large": [
+            "https://m.media-amazon.com/images/I/41rIxEeZKjL._AC_.jpg"
+        ],
+        "thumb": [
+            "https://m.media-amazon.com/images/I/41rIxEeZKjL._AC_SR38,50_.jpg"
+        ],
+        "variant": [
+            "MAIN"
+        ]
+    },
+    "videos": {
+        "title": [],
+        "url": [],
+        "user_id": []
+    },
+    "store": "TurboChef",
+    "categories": [],
+    "details": "{\"Brand Name\": \"TurboChef\", \"Energy Use\": \"800 Watts\", \"Installation Type\": \"Over-the-Range\", \"Special Features\": \"Timer\", \"Date First Available\": \"November 2, 2016\"}",
+    "parent_asin": "B01D05UB8M",
+    "bought_together": null,
+    "subtitle": null,
+    "author": null
+}

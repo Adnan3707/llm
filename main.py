@@ -1,63 +1,50 @@
 import os
-import glob
 from dotenv import load_dotenv
-from pathlib import Path
+from datasets import load_dataset
+from tqdm.notebook import tqdm
+from pricer.parser import parse
+import numpy as np
+import random
+import json
+# from pricer.items import Item
+# from pricer.parser import parse
+load_dotenv(override=True)
 
-from huggingface_hub import InferenceClient
+dataset = load_dataset("McAuley-Lab/Amazon-Reviews-2023", "raw_meta_Appliances", split="full", trust_remote_code=True)
 
-load_dotenv()
+print(f"Number of Appliances: {len(dataset):,}")
+# with open("amazon.json", "w", encoding="utf-8") as f:
+#     json.dump(dataset[6], f, indent=4)
+max_price = 0
+max_item = None
 
-HF_API_KEY = os.getenv("HUGGINGFACE_API_KEY")
+for datapoint in dataset:
+    try:
+        price = float(datapoint["price"])
+        if price > max_price:
+            max_item = datapoint
+            max_price = price
+    except ValueError:
+        pass
+# with open("max-amazon.json", "w", encoding="utf-8") as f:
+#     json.dump(max_item, f, indent=4)
+print(f"The most expensive item is {max_item['title']} and it costs {max_price:,.2f}")
 
-MODEL = "Qwen/Qwen2.5-7B-Instruct"
+# Load into Item objects if they have a price range $1-$1000 and enough details
 
-client = InferenceClient(
-    api_key=HF_API_KEY,
-)
+items = [parse(datapoint, "Appliances") for datapoint in dataset]
+items = [item for item in items if item is not None]
+# with open("all-amazon.json", "w", encoding="utf-8") as f:
+#     json.dump([item.__dict__ for item in items if item is not None], f, indent=4)
+print(f"There are {len(items):,} items from {len(dataset):,} datapoints")
 
-# All Employes Data Into Dict
-knowledge = {}
+prices = [item.price for item in items]
+lengths = [len(item.full) for item in items]
+with open("price-amazon.json", "w", encoding="utf-8") as f:
+    json.dump(prices, f, indent=4)
+with open("length-amazon.json", "w", encoding="utf-8") as f:
+    json.dump([item.full for item in items], f, indent=4)
+# import matplotlib.pyplot as plt
 
-filenames = glob.glob("knowledge-base/employees/*")
-
-
-for filename in filenames:
-    name = Path(filename).stem.split(' ')[-1]
-    with open(filename, "r", encoding="utf-8") as f:
-        knowledge[name.lower()] = f.read()
-
-SYSTEM_PREFIX = """
-You represent Insurellm, the Insurance Tech company.
-You are an expert in answering questions about Insurellm; its employees and its products.
-You are provided with additional context that might be relevant to the user's question.
-Give brief, accurate answers. If you don't know the answer, say so.
-
-Relevant context:
-"""
-def get_relevant_context_simple(message):
-    text = ''.join(ch for ch in message if ch.isalpha() or ch.isspace())
-    words = text.lower().split()
-    relevant_context = []
-    for word in words:
-        if word in knowledge:
-            relevant_context.append(knowledge[word])
-    return relevant_context  
-
-# print(get_relevant_context_simple('Who is Tyler Brooks'))
-def additional_context(message):
-    relevant_context = get_relevant_context_simple(message)
-    if not relevant_context:
-        result = "There is no additional context relevant to the user's question."
-    else:
-        result = "The following additional context might be relevant in answering the user's question:\n\n"
-        result += "\n\n".join(relevant_context)
-    return result
-
-def chat(message):
-    system_message = SYSTEM_PREFIX + additional_context(message)
-    messages = [{"role": "system", "content": system_message} ,{"role": "user", "content": message}]
-    response = client.chat.completions.create(model=MODEL, messages=messages)
-    return response.choices[0].message.content
-print('Ask Question')
-msg=input()
-print(chat(msg))
+# plt.hist(prices)
+# plt.show()
