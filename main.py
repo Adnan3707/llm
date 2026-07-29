@@ -1,122 +1,115 @@
-import os
-from dotenv import load_dotenv
-from datasets import load_dataset
-from tqdm.notebook import tqdm
-from pricer.parser import parse
-import numpy as np
 import random
+import pandas as pd
+import numpy as np
 import json
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_squared_error, r2_score
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.feature_extraction.text import HashingVectorizer
+from pricer.evaluator import evaluate
 from pricer.items import Item
-# from pricer.parser import parse
-from huggingface_hub import InferenceClient
-load_dotenv(override=True)
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader, TensorDataset
+from sklearn.model_selection import train_test_split
+import torch.optim as optim
+LITE_MODE = True
+username = "ed-donner"
+dataset = f"{username}/items_lite" if LITE_MODE else f"{username}/items_full"
 
-from openai import OpenAI
+train, val, test = Item.from_hub(dataset)
+with open("test.json", "w", encoding="utf-8") as f:
+    json.dump(
+        [item.model_dump() for item in test],
+        f,
+        indent=4,
+        ensure_ascii=False
+    )
+y = np.array([float(item.price) for item in train])
+documents = [item.summary for item in train]
+np.random.seed(42)
+vectorizer = HashingVectorizer(n_features=5000, stop_words='english', binary=True)
+X = vectorizer.fit_transform(documents)
+print('vectorize',X)
 
-client = OpenAI(
-    base_url="http://localhost:11434/v1",
-    api_key="ollama"
-)
+# Define the neural network - here is Pytorch code to create a 8 layer neural network
 
-MODEL = "qwen2.5:7b"
+class NeuralNetwork(nn.Module):
+    def __init__(self, input_size):
+        super(NeuralNetwork, self).__init__()
+        self.layer1 = nn.Linear(input_size, 128)
+        self.layer2 = nn.Linear(128, 64)
+        self.layer3 = nn.Linear(64, 64)
+        self.layer4 = nn.Linear(64, 64)
+        self.layer5 = nn.Linear(64, 64)
+        self.layer6 = nn.Linear(64, 64)
+        self.layer7 = nn.Linear(64, 64)
+        self.layer8 = nn.Linear(64, 1)
+        self.relu = nn.ReLU()
 
-dataset = load_dataset("McAuley-Lab/Amazon-Reviews-2023", "raw_meta_Appliances", split="full", trust_remote_code=True)
+    def forward(self, x):
+        output1 = self.relu(self.layer1(x))
+        output2 = self.relu(self.layer2(output1))
+        output3 = self.relu(self.layer3(output2))
+        output4 = self.relu(self.layer4(output3))
+        output5 = self.relu(self.layer5(output4))
+        output6 = self.relu(self.layer6(output5))
+        output7 = self.relu(self.layer7(output6))
+        output8 = self.layer8(output7)
+        return output8
+    
+# Convert data to PyTorch tensors
+X_train_tensor = torch.FloatTensor(X.toarray())
+y_train_tensor = torch.FloatTensor(y).unsqueeze(1)
 
-print(f"Number of Appliances: {len(dataset):,}")
-# with open("amazon.json", "w", encoding="utf-8") as f:
-#     json.dump(dataset[6], f, indent=4)
-max_price = 0
-max_item = None
+# Split the data into training and validation sets
+X_train, X_val, y_train, y_val = train_test_split(X_train_tensor, y_train_tensor, test_size=0.01, random_state=42)
 
-for datapoint in dataset:
-    try:
-        price = float(datapoint["price"])
-        if price > max_price:
-            max_item = datapoint
-            max_price = price
-    except ValueError:
-        pass
-# with open("max-amazon.json", "w", encoding="utf-8") as f:
-#     json.dump(max_item, f, indent=4)
-print(f"The most expensive item is {max_item['title']} and it costs {max_price:,.2f}")
+# Create the loader
+train_dataset = TensorDataset(X_train, y_train)
+train_loader = DataLoader(train_dataset, batch_size=64, shuffle=True)
 
-# Load into Item objects if they have a price range $1-$1000 and enough details
+# Initialize the model
+input_size = X_train_tensor.shape[1]
+model = NeuralNetwork(input_size)
 
-items = [parse(datapoint, "Appliances") for datapoint in dataset]
-items = [item for item in items if item is not None]
-# with open("all-amazon.json", "w", encoding="utf-8") as f:
-#     json.dump([item.__dict__ for item in items if item is not None], f, indent=4)
-print(f"There are {len(items):,} items from {len(dataset):,} datapoints")
+trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
-prices = [item.price for item in items]
-lengths = [len(item.full) for item in items]
-# with open("price-amazon.json", "w", encoding="utf-8") as f:
-#     json.dump(prices, f, indent=4)
-# with open("length-amazon.json", "w", encoding="utf-8") as f:
-#     json.dump([item.full for item in items], f, indent=4)
-# import matplotlib.pyplot as plt
+print(f"Number of trainable parameters: {trainable_params:,}")
+# Define loss function and optimizer
 
-# plt.hist(prices)
-# plt.show()
-# train, val, test = Item.from_hub(dataset)
+loss_function = nn.MSELoss()
+optimizer = optim.Adam(model.parameters(), lr=0.001)
 
-# items = train + val + test
+# We will do 2 complete runs through the data
 
-# print(f"Loaded {len(items):,} items")
-# print(items[0])
+EPOCHS = 2
 
-SYSTEM_PROMPT ="""Create a concise description of a product. Respond only in this format. Do not include part numbers.
-Title: Rewritten short precise title
-Category: eg Electronics
-Brand: Brand name
-Description: 1 sentence description
-Details: 1 sentence on features"""
+for epoch in range(EPOCHS):
+    model.train()
+    for batch_X, batch_y in (train_loader):
+        optimizer.zero_grad()
 
-messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": items[0].full}]
-# response = client.chat.completions.create(
-#         model=MODEL,
-#         messages=messages,
-#         temperature=0.4,
-#         max_tokens=700,
-#     )
+        # The next 4 lines are the 4 stages of training: forward pass, loss calculation, backward pass, optimize
+        
+        outputs = model(batch_X)
+        loss = loss_function(outputs, batch_y)
+        loss.backward()
+        optimizer.step()
 
-# print(response.choices[0].message.content)
-# print()
-# print(f"Input tokens: {response.usage.prompt_tokens}")
-# print(f"Output tokens: {response.usage.completion_tokens}")
+    model.eval()
+    with torch.no_grad():
+        val_outputs = model(X_val)
+        val_loss = loss_function(val_outputs, y_val)
 
-def make_jsonl(item):
-    body = {"model": MODEL, "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": item.full}], "reasoning_effort": "low"}
-    line = {"custom_id": str(item.id), "method": "POST", "url": "/v1/chat/completions", "body": body}
-    return json.dumps(line)
-# print(
-# make_jsonl(items[0])
-# )
-
-def make_file(start, end, filename):
-    batch_file = filename
-    with open(batch_file, "w", encoding="utf-8") as f:
-        for i in range(start, end):
-            f.write(make_jsonl(items[i]))
-            f.write("\n")
-# make_file(0, 100, "jsonl/0_100.jsonl")
-
-results = []
-with open("jsonl/0_100.jsonl", "r", encoding="utf-8") as f: 
-     for line in f: request = json.loads(line)
-     # print(request)
-     # print(request["body"]["messages"]) 
-     response = client.chat.completions.create( 
-                                               model=MODEL, 
-                                               messages=request["body"]["messages"],
-                                               temperature=0.4,
-                                               max_tokens=700, ) 
-     results.append({
-         "custom_id": request["custom_id"],
-         "response": response.choices[0].message.content 
-         })
-     
-     with open("jsonl/batch_results.jsonl", "w", encoding="utf-8") as f:
-         for result in results: 
-            f.write(json.dumps(result)) 
-            f.write("\n")
+    print(f'Epoch [{epoch+1}/{EPOCHS}], Train Loss: {loss.item():.3f}, Val Loss: {val_loss.item():.3f}')
+    
+def neural_network(item):
+    model.eval()
+    with torch.no_grad():
+        vector = vectorizer.transform([item.summary])
+        vector = torch.FloatTensor(vector.toarray())
+        result = model(vector)[0].item()
+    return max(0, result)
+evaluate(neural_network, test)
