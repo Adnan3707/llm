@@ -1,19 +1,11 @@
-import random
-import pandas as pd
-import numpy as np
+import os
+import re
 import json
-from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_squared_error, r2_score
-from sklearn.feature_extraction.text import CountVectorizer
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.feature_extraction.text import HashingVectorizer
+from dotenv import load_dotenv
+from openai import OpenAI
+from pricer.items  import Item
 from pricer.evaluator import evaluate
-from pricer.items import Item
-import torch
-import torch.nn as nn
-from torch.utils.data import DataLoader, TensorDataset
-from sklearn.model_selection import train_test_split
-import torch.optim as optim
+
 LITE_MODE = True
 username = "ed-donner"
 dataset = f"{username}/items_lite" if LITE_MODE else f"{username}/items_full"
@@ -33,13 +25,40 @@ def messages_for(item):
     return [{"role": "user", "content": message}]
 # The function for gpt-4.1-nano
 
-def gpt_4__1_nano(item):
-    response = client.chat.completions.create( 
-                                                model=MODEL, 
-                                                messages=messages_for(item),
-                                                temperature=0.4,
-                                                max_tokens=700, ) 
-    return response.choices[0].message.content 
-print(gpt_4__1_nano(test[0]))
+# OpenAI recommends fine-tuning with populations of 50-100 examples
+# But as our examples are very small, I'm suggesting we go with 100 examples (and 1 epoch)
 
-evaluate(gpt_4__1_nano, test)
+
+fine_tune_train = train[:100]
+fine_tune_validation = val[:50]
+print( len(fine_tune_train) )
+
+def make_jsonl(items):
+    result = ""
+    for item in items:
+        messages = messages_for(item)
+        messages_str = json.dumps(messages)
+        result += '{"messages": ' + messages_str +'}\n'
+    return result.strip()
+
+# Convert the items into jsonl and write them to a file
+
+def write_jsonl(items, filename):
+    with open(filename, "w") as f:
+        jsonl = make_jsonl(items)
+        f.write(jsonl)
+write_jsonl(fine_tune_train, "jsonl/fine_tune_train.jsonl")
+write_jsonl(fine_tune_validation, "jsonl/fine_tune_validation.jsonl")
+
+with open("jsonl/fine_tune_train.jsonl", "rb") as f:
+    train_file = client.files.create(file=f, purpose="fine-tune")
+with open("jsonl/fine_tune_validation.jsonl", "rb") as f:
+    validation_file = client.files.create(file=f, purpose="fine-tune")
+client.fine_tuning.jobs.create(
+    training_file=train_file.id,
+    validation_file=validation_file.id,
+    model=MODEL,
+    seed=42,
+    hyperparameters={"n_epochs": 1, "batch_size": 1},
+    suffix="pricer"
+)
