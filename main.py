@@ -1,10 +1,9 @@
-import os
-import re
-import json
 from dotenv import load_dotenv
-from openai import OpenAI
-from pricer.items  import Item
+import os
+from huggingface_hub import login
 from pricer.evaluator import evaluate
+from pricer.deep_neural_network import DeepNeuralNetworkRunner
+from pricer.items import Item
 
 LITE_MODE = True
 username = "ed-donner"
@@ -20,45 +19,21 @@ client = OpenAI(
 )
 
 MODEL = "qwen2.5:7b"
-def messages_for(item):
-    message = f"Estimate the price of this product. Respond with the price, no explanation\n\n{item.summary}"
-    return [{"role": "user", "content": message}]
-# The function for gpt-4.1-nano
-
-# OpenAI recommends fine-tuning with populations of 50-100 examples
-# But as our examples are very small, I'm suggesting we go with 100 examples (and 1 epoch)
 
 
-fine_tune_train = train[:100]
-fine_tune_validation = val[:50]
-print( len(fine_tune_train) )
+runner = DeepNeuralNetworkRunner(train, val[:1000])
+runner.setup()
 
-def make_jsonl(items):
-    result = ""
-    for item in items:
-        messages = messages_for(item)
-        messages_str = json.dumps(messages)
-        result += '{"messages": ' + messages_str +'}\n'
-    return result.strip()
+# If you want to train this yourself
 
-# Convert the items into jsonl and write them to a file
 
-def write_jsonl(items, filename):
-    with open(filename, "w") as f:
-        jsonl = make_jsonl(items)
-        f.write(jsonl)
-write_jsonl(fine_tune_train, "jsonl/fine_tune_train.jsonl")
-write_jsonl(fine_tune_validation, "jsonl/fine_tune_validation.jsonl")
+# runner.train(epochs=5)
+# runner.save('deep_neural_network.pth')
 
-with open("jsonl/fine_tune_train.jsonl", "rb") as f:
-    train_file = client.files.create(file=f, purpose="fine-tune")
-with open("jsonl/fine_tune_validation.jsonl", "rb") as f:
-    validation_file = client.files.create(file=f, purpose="fine-tune")
-client.fine_tuning.jobs.create(
-    training_file=train_file.id,
-    validation_file=validation_file.id,
-    model=MODEL,
-    seed=42,
-    hyperparameters={"n_epochs": 1, "batch_size": 1},
-    suffix="pricer"
-)
+#runner.load('deep_neural_network.pth')                          # to load on a MAC
+runner.load('deep_neural_network.pth', 'cpu')        
+
+def deep_neural_network(item):
+    return runner.inference(item)
+
+evaluate(deep_neural_network, test)
