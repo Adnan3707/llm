@@ -1,39 +1,113 @@
 from dotenv import load_dotenv
 import os
-from huggingface_hub import login
-from pricer.evaluator import evaluate
-from pricer.deep_neural_network import DeepNeuralNetworkRunner
-from pricer.items import Item
+load_dotenv()
+os.environ["CUDA_VISIBLE_DEVICES"]="0"
+import torch
+import torch.nn as nn
+import bitsandbytes as bnb
+from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 
-LITE_MODE = True
-username = "ed-donner"
-dataset = f"{username}/items_lite" if LITE_MODE else f"{username}/items_full"
 
-train, val, test = Item.from_hub(dataset)
+import torch
+print("CUDA available:", torch.cuda.is_available())
 
-from openai import OpenAI
+MODEL = "Qwen/Qwen2.5-7B-Instruct"
 
-client = OpenAI(
-    base_url="http://localhost:11434/v1",
-    api_key="ollama"
+
+model = AutoModelForCausalLM.from_pretrained(
+    MODEL,
+    torch_dtype=torch.float16,
+    device_map="auto",
 )
 
-MODEL = "qwen2.5:7b"
+tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-7B-Instruct")
 
+print("Model loaded successfully.")
+# print(model)
 
-runner = DeepNeuralNetworkRunner(train, val[:1000])
-runner.setup()
+for param in model.parameters():
+  param.requires_grad = False  # freeze the model - train adapters later
+  if param.ndim == 1:
+    # cast the small parameters (e.g. layernorm) to fp32 for stability
+    param.data = param.data.to(torch.float32)
 
-# If you want to train this yourself
+model.gradient_checkpointing_enable()  # reduce number of stored activations
+model.enable_input_require_grads()
 
+class CastOutputToFloat(nn.Sequential):
+  def forward(self, x): return super().forward(x).to(torch.float32)
+model.lm_head = CastOutputToFloat(model.lm_head)
 
-# runner.train(epochs=5)
-# runner.save('deep_neural_network.pth')
+def print_trainable_parameters(model):
+    """
+    Prints the number of trainable parameters in the model.
+    """
+    trainable_params = 0
+    all_param = 0
+    for _, param in model.named_parameters():
+        all_param += param.numel()
+        if param.requires_grad:
+            trainable_params += param.numel()
+    print(
+        f"trainable params: {trainable_params} || all params: {all_param} || trainable%: {100 * trainable_params / all_param}"
+    )
 
-#runner.load('deep_neural_network.pth')                          # to load on a MAC
-runner.load('deep_neural_network.pth', 'cpu')        
+    from peft import LoraConfig, get_peft_model 
 
-def deep_neural_network(item):
-    return runner.inference(item)
+config = LoraConfig(
+    r=8,
+    lora_alpha=16,
+    target_modules=["query_key_value"],
+    lora_dropout=0.05,
+    bias="none",
+    task_type="CAUSAL_LM"
+)
 
-evaluate(deep_neural_network, test)
+model = get_peft_model(model, config)
+print_trainable_parameters(model)
+
+from datasets import load_dataset
+
+qa_dataset = load_dataset("squad_v2")
+
+def create_prompt(context, question, answer):
+  if len(answer["text"]) < 1:
+    answer = "Cannot Find Answer"
+  else:
+    answer = answer["text"][0]
+  prompt_template = f"### CONTEXT\n{context}\n\n### QUESTION\n{question}\n\n### ANSWER\n{answer}</s>"
+  return prompt_template
+
+mapped_qa_dataset = qa_dataset.map(lambda samples: tokenizer(create_prompt(samples['context'], samples['question'], samples['answers'])))
+
+import transformers
+
+trainer = transformers.Trainer(
+    model=model, 
+    train_dataset=mapped_qa_dataset["train"],
+    args=transformers.TrainingArguments(
+        per_device_train_batch_size=4, 
+        gradient_accumulation_steps=4,
+        warmup_steps=100,
+        max_steps=100,
+        learning_rate=1e-3, 
+        fp16=True,
+        logging_steps=1, 
+        output_dir='outputs',
+    ),
+    data_collator=transformers.DataCollatorForLanguageModeling(tokenizer, mlm=False)
+)
+model.config.use_cache = False  # silence the warnings. Please re-enable for inference!
+trainer.train()
+
+)import torch
+from peft import PeftModel, PeftConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+peft_model_id = f"{HUGGING_FACE_USER_NAME}/{model_name}"
+config = PeftConfig.from_pretrained(peft_model_id)
+model = AutoModelForCausalLM.from_pretrained(config.base_model_name_or_path, return_dict=True, load_in_8bit=False, device_map='auto')
+tokenizer = AutoTokenizer.from_pretrained(config.base_model_name_or_path)
+
+# Load the Lora model
+qa_model = PeftModel.from_pretrained(model, peft_model_id
