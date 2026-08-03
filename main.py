@@ -100,7 +100,7 @@ trainer = transformers.Trainer(
 model.config.use_cache = False  # silence the warnings. Please re-enable for inference!
 trainer.train()
 
-)import torch
+import torch
 from peft import PeftModel, PeftConfig
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -110,4 +110,4 @@ model = AutoModelForCausalLM.from_pretrained(config.base_model_name_or_path, ret
 tokenizer = AutoTokenizer.from_pretrained(config.base_model_name_or_path)
 
 # Load the Lora model
-qa_model = PeftModel.from_pretrained(model, peft_model_id
+qa_model = PeftModel.from_pretrained(model, peft_model_id)
