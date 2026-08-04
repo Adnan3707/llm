@@ -5,7 +5,7 @@ import torch
 import torch.nn as nn
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM, Trainer, TrainingArguments, DataCollatorForLanguageModeling , BitsAndBytesConfig
 from datasets import load_dataset
-from peft import LoraConfig, get_peft_model
+from peft import LoraConfig, get_peft_model,prepare_model_for_kbit_training
 
 # MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct"
 # TOKENIZER_NAME = "Qwen/Qwen2.5-7B-Instruct"
@@ -14,29 +14,43 @@ TOKENIZER_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
-# Load base model
-# bnb_config = BitsAndBytesConfig(
-#     load_in_4bit=True,
-#     bnb_4bit_compute_dtype=torch.float16,
-#     bnb_4bit_quant_type="nf4",
-# )
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print(f"Using device: {device}")
 
+if torch.cuda.is_available():
+    print(torch.cuda.get_device_name(0))
+    print(torch.cuda.get_device_properties(0).total_memory / 1024**3)
+    # Load base model with 4-bit quantization on GPU
+    bnb_config = BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_compute_dtype=torch.float16,
+        bnb_4bit_quant_type="nf4",
+    )
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_NAME,
+        quantization_config=bnb_config,
+        device_map="auto",
+    )
+    model = prepare_model_for_kbit_training(model)
+else:
+    print("CUDA is not available. Falling back to CPU training.")
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_NAME,
+        torch_dtype=torch.float32,
+        device_map=None,
+    )
+    model.to(device)
+
+tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_NAME)
 # model = AutoModelForCausalLM.from_pretrained(
 #     MODEL_NAME,
-#     quantization_config=bnb_config,
-#     device_map="auto",
+#     torch_dtype=torch.float32,   # CPU-friendly
+#     device_map=None              # Don't use "auto"
 # )
 
-# tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_NAME)
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL_NAME,
-    torch_dtype=torch.float32,   # CPU-friendly
-    device_map=None              # Don't use "auto"
-)
+# model.to("cpu")
 
-model.to("cpu")
-
-tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+# tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
 
 
 # Freeze base model weights
@@ -45,13 +59,20 @@ for param in model.parameters():
     if param.ndim == 1:
         param.data = param.data.to(torch.float32)
 
-model.gradient_checkpointing_enable()
-model.enable_input_require_grads()
 
 
-class CastOutputToFloat(nn.Sequential):
+
+class CastOutputToFloat(nn.Module):
+    def __init__(self, module):
+        super().__init__()
+        self.module = module
+
     def forward(self, x):
-        return super().forward(x).to(torch.float32)
+        param = next(self.module.parameters(), None)
+        target_dtype = param.dtype if param is not None else x.dtype
+        if x.dtype != target_dtype:
+            x = x.to(target_dtype)
+        return self.module(x).to(torch.float32)
 
 
 model.lm_head = CastOutputToFloat(model.lm_head)
@@ -125,7 +146,7 @@ training_args = TrainingArguments(
     warmup_steps=100,
     max_steps=100,
     learning_rate=1e-3,
-    fp16=True,
+    fp16=torch.cuda.is_available(),
     logging_steps=1,
     output_dir="outputs_openorca",
 )
