@@ -1,4 +1,5 @@
 import os
+from dotenv import load_dotenv
 import json
 
 import torch
@@ -6,11 +7,28 @@ import torch.nn as nn
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM, Trainer, TrainingArguments, DataCollatorForLanguageModeling , BitsAndBytesConfig
 from datasets import load_dataset
 from peft import LoraConfig, get_peft_model,prepare_model_for_kbit_training
+import wandb
+load_dotenv()
 
 # MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct"
 # TOKENIZER_NAME = "Qwen/Qwen2.5-7B-Instruct"
 MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 TOKENIZER_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
+wandb.login(key=os.getenv("WANDB_API_KEY"))
+
+wandb.init(
+    project="qwen-openorca-finetuning",
+    name="qwen-0.5b-lora-run1",
+    config={
+        "model": MODEL_NAME,
+        "dataset": "Open-Orca/OpenOrca",
+        "learning_rate": 1e-3,
+        "batch_size": 4,
+        "lora_r": 8,
+        "lora_alpha": 16,
+        "max_steps": 100,
+    }
+)
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
@@ -149,6 +167,8 @@ training_args = TrainingArguments(
     fp16=torch.cuda.is_available(),
     logging_steps=1,
     output_dir="outputs_openorca",
+    report_to="wandb",
+     run_name="qwen-0.5b-lora-run1",
 )
 
 trainer = Trainer(
@@ -160,6 +180,6 @@ trainer = Trainer(
 
 model.config.use_cache = False
 trainer.train()
-
+wandb.finish()
 # Optional: save the trained adapter
-model.save_pretrained("outputs_openorca/adapter")
+# model.save_pretrained("outputs_openorca/adapter")

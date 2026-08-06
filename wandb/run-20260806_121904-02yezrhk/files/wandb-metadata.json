@@ -1,0 +1,40 @@
+{
+  "os": "Windows-10-10.0.22621-SP0",
+  "python": "CPython 3.11.4",
+  "startedAt": "2026-08-06T06:49:04.923140Z",
+  "program": "D:\\Projects_Self\\llm\\main2.py",
+  "codePath": "main2.py",
+  "codePathLocal": "main2.py",
+  "git": {
+    "remote": "git@github.com:Adnan3707/llm.git",
+    "commit": "9f55ddbf2f0e086be36bae93d77ff08361b793e5"
+  },
+  "email": "adnanfarooq37@gmail.com",
+  "root": "D:\\Projects_Self\\llm",
+  "host": "Adnan",
+  "executable": "D:\\Projects_Self\\llm\\venv\\Scripts\\python.exe",
+  "cpu_count": 6,
+  "cpu_count_logical": 12,
+  "gpu": "NVIDIA GeForce RTX 3060 Ti",
+  "gpu_count": 1,
+  "disk": {
+    "/": {
+      "total": "265451204608",
+      "used": "109726588928"
+    }
+  },
+  "memory": {
+    "total": "16984231936"
+  },
+  "gpu_nvidia": [
+    {
+      "name": "NVIDIA GeForce RTX 3060 Ti",
+      "memoryTotal": "8589934592",
+      "cudaCores": 4864,
+      "architecture": "Ampere",
+      "uuid": "GPU-8200d902-c8f8-9e84-cea9-1e1df945528b"
+    }
+  ],
+  "cudaVersion": "12.1",
+  "writerId": "kecjmhtny498eh7kbm4nnd8qoqvkcj3u"
+}
